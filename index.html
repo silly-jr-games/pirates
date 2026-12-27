@@ -87,11 +87,11 @@ fieldset{border:0;margin:16px 0 18px;padding:0}legend{padding:0;margin-bottom:4p
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const COLS=13,ROWS=9,PREFIX='cats-dogs-sea-v10-',S3=Math.sqrt(3);
+const COLS=13,ROWS=9,PREFIX='cats-dogs-sea-v11-',S3=Math.sqrt(3);
 const ROCKS=new Set(['3,2','9,2','6,4','6,5','3,6','9,6','6,1','6,7','0,4','12,4']);
 const STARTS=[[0,3],[12,3],[1,4],[11,4],[0,5],[12,5]];
 const CREW=[['Red cat','#ff5a4f'],['Purple dog','#b07cff'],['Orange cat','#ff9a2e'],['Pink dog','#ff94cb'],['Yellow cat','#ffe14d'],['White dog','#ffffff']];
-const PORTS=[[0,4],[12,4]],HP=10,TAP=125,BASE=50,GULL_LOAD=3000,SLOW=2000,GONE=20000,REACH=7,CLOSE=1.35,FULL=3.6,BODY=.8,FLY=520,DIZZY=4200,SHIELD=3500,HEAL=1000;
+const PORTS=[[0,4],[12,4]],HP=10,BACK=3,TAP=125,BASE=50,GULL_LOAD=3000,SLOW=2000,GONE=20000,REACH=7,CLOSE=1.35,FULL=3.6,BODY=.8,FLY=520,DIZZY=4200,SHIELD=3500,HEAL=1000;
 const GUNS=[
   {name:'Light',note:'Fast ship',speed:3,hurt:.5,load:2000,tap:500,ball:9,fat:.16},
   {name:'Medium',note:'In between',speed:2.4,hurt:1,load:1600,tap:160,ball:7.5,fat:.2},
@@ -151,11 +151,11 @@ function addBoat(tok,conn,wish,name,g){
   Object.assign(b,{tok,conn,on:true,seen:now,ms:0,name:cleanName(name)||FUNNY[b.i]});changed=true;
   return b;
 }
-function goHome(b,now){
+function goHome(b,now,hp=HP){
   const free=h=>!ships().some(o=>o!==b&&!o.gull&&(endOf(o)+''===h+''));
   const spots=[STARTS[b.i],...near(STARTS[b.i][0],STARTS[b.i][1]),...STARTS.filter((h,i)=>i%2===b.i%2)];
   [b.c,b.r]=spots.find(free)||STARTS[b.i];
-  Object.assign(b,{path:[],p:0,hp:HP,dizzy:0,ask:null,gull:false,slow:0,shield:now+SHIELD,flip:b.i%2});
+  Object.assign(b,{path:[],p:0,hp,dizzy:0,ask:null,gull:false,slow:0,shield:now+SHIELD,flip:b.i%2});
 }
 function toGull(b){const[x,y]=where(b);Object.assign(b,{gull:true,gx:x,gy:y,fly:null,dizzy:0,path:[],p:0,hp:0,ask:null,shield:0,slow:0,load:performance.now()+1000});changed=true}
 function shout(e){for(const b of ships())send(b.conn,{t:'fx',e});show(e)}
@@ -171,7 +171,7 @@ function battle(now){
   if(finish){balls=[];return}
   for(const b of ships()){
     const side=b.i%2;
-    if(b.dizzy){if(now>=b.dizzy){if(b.out){toGull(b);shout({k:'gull',i:b.i})}else{goHome(b,now);changed=true;shout({k:'back',i:b.i})}}continue}
+    if(b.dizzy){if(now>=b.dizzy){if(b.out){toGull(b);shout({k:'gull',i:b.i})}else{goHome(b,now,BACK);b.heal=now;changed=true;shout({k:'back',i:b.i})}}continue}
     if(!b.on)continue;
     const at=hereHex(b);
     if(!b.gull&&forts[side]>0&&b.hp<HP&&dist(at,PORTS[side])<=1&&now-b.hurt>2000&&now-b.heal>HEAL){b.hp=Math.min(HP,b.hp+1);b.heal=now;changed=true;shout({k:'heal',i:b.i})}
@@ -436,6 +436,7 @@ function status(){
   else if(mine&&mine.u)t=splatted?'':'You’re a seagull! Fly over an enemy ship and splat it to slow it down.';
   else if(mine&&mine.w)t='Splat! A seagull slowed you down.';
   else if(performance.now()-baseHurt<2500&&base[me%2]>0&&near6(mine,PORTS[me%2])>3)t='Your base is under attack! Sail home!';
+  else if(mine&&mine.hp<HP&&base[me%2]>0&&near6(mine,PORTS[me%2])<=1)t='Refilling hearts… Wait here, or sail out now!';
   else if(mine&&mine.hp<=3)t=base[me%2]>0?'Low on hearts! Sail home to your base.':'Last hearts! Keep moving!';
   else if(!tapped)t='You’re the '+kind+'. Tap the sea to sail!'+(keys?' Space fires.':'');
   else if(!sieged&&baseClose())t='Aim at their base, then tap '+(keys?'Space':'Fire')+' fast!';
