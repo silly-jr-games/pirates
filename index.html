@@ -372,12 +372,13 @@ function status(){
   else if(role==='host'&&view.filter(Boolean).length<2)t='Tell your crew the code: '+code+'. Keep this page open.';
   else if(mine&&mine.z)t='You’re dizzy! Back in a moment…';
   else if(mine&&mine.hp<=3)t='Low on hearts! Sail home to your port.';
-  else if(!tapped)t='You’re the '+kind+'. Tap the sea to sail!';
-  else if(!fired&&target()>=0)t='Enemy close! Tap Fire again and again!';
+  else if(!tapped)t='You’re the '+kind+'. Tap the sea to sail!'+(keys?' Space fires.':'');
+  else if(!fired&&target()>=0)t=keys?'Enemy close! Tap the space bar again and again!':'Enemy close! Tap Fire again and again!';
   $('swap').hidden=!(mine&&!mine.z&&on&&near6(mine,PORTS[me%2])<=1);
   if(mine)[...$('swap').lastElementChild.children].forEach((b,g)=>b.setAttribute('aria-pressed',String(g===mine.g)));
   if(t!==tip){tip=t;$('tip').textContent=t}$('tip').hidden=!t;
 }
+const keys=matchMedia('(hover:hover) and (pointer:fine)').matches;
 let fired=false,lastTap=-9999;
 const loading=()=>{const m=view[me];return m?Math.max(0,m.l-(performance.now()-m.at)):0};
 const hexOf=v=>pick(v.tx,v.ty)||[0,0],near6=(v,h)=>dist(hexOf(v),h);
@@ -391,6 +392,7 @@ function fire(i){
   if(role==='host')askFire(fleet[me],i);else send(link,{t:'fire',i});
 }
 $('fire').addEventListener('pointerdown',e=>{e.preventDefault();fire(target())});
+$('fire').addEventListener('mousedown',e=>e.preventDefault());
 $('fire').addEventListener('contextmenu',e=>e.preventDefault());
 function sail(h){
   if(!h)return;tapped=true;aim={h,at:performance.now()};
@@ -408,6 +410,27 @@ function note(f,to,len,type,vol,wait=0){
   const o=ac.createOscillator(),v=ac.createGain(),t=ac.currentTime+wait;o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+len);
   v.gain.setValueAtTime(vol,t);v.gain.exponentialRampToValueAtTime(.0008,t+len);o.connect(v).connect(ac.destination);o.start(t);o.stop(t+len+.02);
 }
+/* everything loud goes through a limiter, so six cannons at once don't crackle */
+let limiter=null;
+function mixer(c){
+  const l=c.createDynamicsCompressor(),w=c.createWaveShaper(),k=new Float32Array(1025);
+  l.threshold.value=-12;l.ratio.value=12;l.attack.value=.002;l.release.value=.15;
+  for(let i=0;i<1025;i++)k[i]=.92*Math.tanh((i-512)/512*1.6);w.curve=k;l.connect(w).connect(c.destination);return l;
+}
+function out(){return limiter||(limiter=mixer(ac))}
+let hiss=null;
+function boom(c,to,size,vol){
+  const t=c.currentTime,len=[.45,.7,1.15][size],low=[1.35,1,.72][size],v=vol*[.7,.9,1.1][size];
+  if(!hiss||hiss.sampleRate!==c.sampleRate){hiss=c.createBuffer(1,c.sampleRate*1.5|0,c.sampleRate);const d=hiss.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
+  const fade=(peak,rise,end)=>{const g=c.createGain();g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(peak*v,t+rise);g.gain.exponentialRampToValueAtTime(peak*v*.4,t+rise+(end-rise)*.4);g.gain.exponentialRampToValueAtTime(.001,t+end);g.connect(to);return g};
+  const air=(type,f1,f2,peak,rise,end)=>{const s=c.createBufferSource(),f=c.createBiquadFilter();s.buffer=hiss;f.type=type;f.frequency.setValueAtTime(f1*low,t);f.frequency.exponentialRampToValueAtTime(f2*low,t+end);s.connect(f).connect(fade(peak,rise,end));s.start(t,Math.random()*.3);s.stop(t+end)};
+  const drum=(f1,f2,peak,end)=>{const o=c.createOscillator();o.frequency.setValueAtTime(f1*low,t);o.frequency.exponentialRampToValueAtTime(f2*low,t+end*.6);o.connect(fade(peak,.004,end));o.start(t);o.stop(t+end)};
+  air('highpass',1800,900,.5,.001,.06);        /* crack */
+  air('lowpass',1900,130,1.1,.004,len*.55);    /* blast */
+  air('lowpass',420,70,.9,.05,len);            /* rolling rumble */
+  drum(150,38,.95,len*.6);                     /* thump */
+  drum(310,85,.4,len*.3);                      /* body, so small speakers have it too */
+}
 function splash(vol,wait){
   if(!ac||quietNow||ac.state!=='running'||document.hidden)return;
   const n=ac.sampleRate*.3|0,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n)**2;
@@ -419,7 +442,7 @@ function show(e){
     const loud=e.a===me||e.b===me?1:.35;
     fxs.push({k:'shot',at:now,end:now+FLY,x:A.x,y:A.y-.2,b:e.b,g:GUNS[e.g]?e.g:1,kind:e.a%2?(e.g===2?3:2):(e.g?0:1)});
     fxs.push({k:e.hit?'hit':'miss',at:now+FLY,end:now+FLY+650,b:e.b,g:e.g,off:Math.random()<.5?-.75:.75});
-    const big=e.g===2;note(big?150:e.g?260:380,big?50:e.g?90:170,big?.24:.13,'triangle',(big?.34:.22)*loud);
+    if(ac&&!quietNow&&ac.state==='running'&&!document.hidden)boom(ac,out(),GUNS[e.g]?e.g:1,loud);
     if(e.hit){note(170,480,.12,'sine',.22*loud,w);note(480,220,.2,'sine',.18*loud,w+.12)}else splash(.35*loud,w);
   }
   if(e.k==='dizzy'&&V){const l=e.i===me?1:.6;for(let j=0;j<6;j++)note(620+j%2*170,900+j%3*110,.09,'triangle',.14*l,j*.13)}
@@ -545,8 +568,9 @@ cv.addEventListener('pointerdown',e=>{const b=cv.getBoundingClientRect();cursor=
   if(performance.now()-lastTap<900&&view.some((v,i)=>v&&i%2!==me%2&&Math.hypot(v.x-x,v.y-.1-y)<1))return;
   sail(pick(x,y))});
 addEventListener('keydown',e=>{
-  if(!role||(e.target.closest&&e.target.closest('button')&&(e.key===' '||e.key==='Enter')))return;
-  if(e.key===' '){e.preventDefault();if(!e.repeat)fire(target());return}
+  if(!role)return;
+  if(e.key===' '||e.code==='Space'){e.preventDefault();$('cv').focus({preventScroll:true});if(!e.repeat)fire(target());return}
+  if(e.key==='Enter'&&e.target.closest&&e.target.closest('#mute,#swap'))return;
   const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
   if(d){e.preventDefault();const v=view[me];if(!cursor)cursor=v?pick(v.tx,v.ty):[6,3];cursor=[Math.max(0,Math.min(COLS-1,cursor[0]+d[0])),Math.max(0,Math.min(ROWS-1,cursor[1]+d[1]))]}
   else if(e.key==='Enter'&&cursor){e.preventDefault();sail(cursor)}
