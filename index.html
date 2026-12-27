@@ -725,7 +725,7 @@ cv.addEventListener('pointerdown',e=>{const b=cv.getBoundingClientRect();cursor=
   const x=(e.clientX-b.left-cam[0])/U,y=(e.clientY-b.top-cam[1])/U;
   const m=view[me];if(m&&!m.z&&!over){
     const away=i=>Math.hypot(spot(i).x-x,spot(i).y-.1-y),foe=[0,1,2,3,4,5,6,7].filter(i=>{
-      if(i%2===me%2||away(i)>.9)return false;if(m.u)return canHit(i);
+      if(i%2===me%2||!spot(i)||away(i)>.9)return false;if(m.u)return canHit(i);
       if(i>5)return base[i-6]>0&&view.some((v,j)=>v&&j%2===i-6)&&Math.hypot(spot(i).x-m.x,spot(i).y-m.y)<REACH+.8;
       const v=view[i];return v&&v.on&&!v.u&&!v.z&&Math.hypot(v.x-m.x,v.y-m.y)<REACH+.8}).sort((a,c)=>away(a)-away(c))[0];
     if(foe!==undefined){if(m.u)return fire(foe);if(e.pointerType!=='mouse')mouse=null;dir=Math.atan2(y-m.y+.1,x-m.x);return shoot(dir)}
