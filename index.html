@@ -87,11 +87,11 @@ fieldset{border:0;margin:16px 0 18px;padding:0}legend{padding:0;margin-bottom:4p
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const COLS=13,ROWS=9,PREFIX='cats-dogs-sea-v8-',S3=Math.sqrt(3);
+const COLS=13,ROWS=9,PREFIX='cats-dogs-sea-v9-',S3=Math.sqrt(3);
 const ROCKS=new Set(['3,2','9,2','6,4','6,5','3,6','9,6','6,1','6,7','0,4','12,4']);
 const STARTS=[[0,3],[12,3],[1,4],[11,4],[0,5],[12,5]];
 const CREW=[['Red cat','#ff5a4f'],['Purple dog','#b07cff'],['Orange cat','#ff9a2e'],['Pink dog','#ff94cb'],['Yellow cat','#ffe14d'],['White dog','#ffffff']];
-const PORTS=[[0,4],[12,4]],HP=10,TAP=125,BASE=80,GULL_LOAD=3000,SLOW=2000,GONE=20000,REACH=7,FULL=3.6,BODY=.8,FLY=520,DIZZY=4200,SHIELD=3500,HEAL=1000;
+const PORTS=[[0,4],[12,4]],HP=10,TAP=125,BASE=50,GULL_LOAD=3000,SLOW=2000,GONE=20000,REACH=7,FULL=3.6,BODY=.8,FLY=520,DIZZY=4200,SHIELD=3500,HEAL=1000;
 const GUNS=[
   {name:'Light',note:'Fast ship',speed:3,hurt:.5,load:2000,tap:375,ball:9,fat:.16},
   {name:'Medium',note:'In between',speed:2.4,hurt:1,load:1600,tap:85,ball:7.5,fat:.2},
@@ -658,7 +658,7 @@ function hut(side,t){
 }
 function hutBar(side){
   if(base[side]<=0)return;const[x,y]=centre(...PORTS[side]),w=1.5,h=.27,X=x-w/2,Y=y-1.22;
-  g.lineWidth=.07;g.strokeStyle='#15324a';g.fillStyle='#f2fbf8';g.fillRect(X,Y,w,h);g.fillStyle=base[side]<25?'#ff6b57':side?'#a583f5':'#ff9a4d';g.fillRect(X,Y,w*base[side]/BASE,h);g.strokeRect(X,Y,w,h);
+  g.lineWidth=.07;g.strokeStyle='#15324a';g.fillStyle='#f2fbf8';g.fillRect(X,Y,w,h);g.fillStyle=base[side]<BASE*.3?'#ff6b57':side?'#a583f5':'#ff9a4d';g.fillRect(X,Y,w*base[side]/BASE,h);g.strokeRect(X,Y,w,h);
 }
 const huts=[0,0];
 function gull(v,i,t){
