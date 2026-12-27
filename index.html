@@ -47,7 +47,7 @@ fieldset{border:0;margin:16px 0 18px;padding:0}legend{padding:0;margin-bottom:4p
 #crew i{font-style:normal;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-weight:800}
 #crew .dot{width:12px;height:12px}
 #mute{min-height:44px;padding:4px 12px;font-size:15px}
-@media(max-width:900px){#bar{gap:5px 11px}#crew{gap:4px;font-size:13px}#crew li{gap:3px;padding:1px 6px 1px 2px}#crew i{width:15px;height:15px;font-size:0}#crew .dot{width:10px;height:10px}#mute{order:-1;margin-left:auto;min-height:40px}#bar>span:first-child,#mine,#hp{order:-2}#crew{margin-left:0}#bar b{font-size:19px}#hp{font-size:19px}}
+@media(max-width:900px){#bar{gap:5px 11px}#crew{gap:4px;font-size:13px}#crew li{gap:3px;padding:1px 6px 1px 2px}#crew i{width:15px;height:15px;font-size:0}#crew .dot{width:10px;height:10px}#mute{order:-1;margin-left:auto;min-height:40px}#bar>span:first-child,#mine,#hp{order:-2}#crew{margin-left:0}#bar b{font-size:19px}#hp{font-size:16px;letter-spacing:0}}
 @media(max-height:450px){#bar{padding-top:3px;padding-bottom:3px}}
 #sea{flex:1;position:relative;overflow:hidden}
 #cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
@@ -85,11 +85,11 @@ fieldset{border:0;margin:16px 0 18px;padding:0}legend{padding:0;margin-bottom:4p
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const COLS=13,ROWS=9,PREFIX='cats-dogs-sea-v3-',S3=Math.sqrt(3);
+const COLS=13,ROWS=9,PREFIX='cats-dogs-sea-v4-',S3=Math.sqrt(3);
 const ROCKS=new Set(['3,2','9,2','6,4','6,5','3,6','9,6','6,1','6,7','0,4','12,4']);
 const STARTS=[[0,3],[12,3],[1,4],[11,4],[0,5],[12,5]];
 const CREW=[['Red cat','#ff5a4f'],['Purple dog','#b07cff'],['Orange cat','#ff9a2e'],['Pink dog','#ff94cb'],['Yellow cat','#ffe14d'],['White dog','#ffffff']];
-const PORTS=[[0,4],[12,4]],HP=6,RANGE=2,FLY=520,DIZZY=4200,SHIELD=3500,HEAL=1500;
+const PORTS=[[0,4],[12,4]],HP=10,TAP=200,RANGE=2,FLY=520,DIZZY=4200,SHIELD=3500,HEAL=1000;
 const GUNS=[
   {name:'Light',note:'Fast ship',speed:3,hurt:1,load:2200,dodge:.45},
   {name:'Medium',note:'In between',speed:2.4,hurt:1,load:1600,dodge:.55},
@@ -171,7 +171,7 @@ function battle(now){
     if(b.hp<HP&&dist(at,PORTS[b.i%2])<=1&&now-b.hurt>2000&&now-b.heal>HEAL){b.hp++;b.heal=now;changed=true;shout({k:'heal',i:b.i})}
     if(!b.ask)continue;
     if(now>b.ask.until){b.ask=null;continue}
-    if(now<b.load)continue;   /* a slightly early tap still counts */
+    if(now<b.load)continue;   /* keeps the last tap ready for a moment */
     const foes=ships().filter(o=>o.i%2!==b.i%2&&o.on&&!o.dizzy&&o.shield<=now&&dist(at,hereHex(o))<=RANGE).sort((x,y)=>dist(at,hereHex(x))-dist(at,hereHex(y))||x.hp-y.hp||x.i-y.i);
     const foe=foes.find(o=>o.i===b.ask.i)||foes[0];b.ask=null;
     if(!foe)continue;
@@ -248,7 +248,14 @@ function hostGame(tries=0){
   });
 }
 
-function askFire(b,i){const now=performance.now();if(!b.dizzy&&b.load-now<450){b.ask={i,until:now+600};if(b.load<=now)battle(now)}}
+function askFire(b,i){
+  const now=performance.now();if(b.dizzy)return;
+  b.ask={i,until:now+700};
+  /* each tap loads 200 ms extra, at most 5 taps a second: tapping flat out doubles the speed, never more */
+  b.puff=Math.min(1.5,(b.puff??1.5)+(now-(b.tapped||0))/TAP);b.tapped=now;
+  if(b.load>now&&b.puff>=1){b.puff--;b.load-=TAP;changed=true}
+  if(b.load<=now)battle(now);
+}
 function swapGun(b,g){if(!GUNS[g]||b.g===g||b.dizzy||dist(hereHex(b),PORTS[b.i%2])>1)return;b.g=g;b.load=performance.now()+GUNS[g].load;changed=true}
 
 /* ---------- player: joins the host ---------- */
@@ -364,19 +371,23 @@ function status(){
   if(q==='lost')t='Hold on! Finding the harbour again…';
   else if(role==='host'&&view.filter(Boolean).length<2)t='Tell your crew the code: '+code+'. Keep this page open.';
   else if(mine&&mine.z)t='You’re dizzy! Back in a moment…';
-  else if(mine&&mine.hp<=2)t='Low on hearts! Sail home to your port.';
+  else if(mine&&mine.hp<=3)t='Low on hearts! Sail home to your port.';
   else if(!tapped)t='You’re the '+kind+'. Tap the sea to sail!';
-  else if(!fired&&target()>=0)t='Enemy close! Press Fire, or tap their ship.';
+  else if(!fired&&target()>=0)t='Enemy close! Tap Fire again and again!';
   $('swap').hidden=!(mine&&!mine.z&&on&&near6(mine,PORTS[me%2])<=1);
   if(mine)[...$('swap').lastElementChild.children].forEach((b,g)=>b.setAttribute('aria-pressed',String(g===mine.g)));
   if(t!==tip){tip=t;$('tip').textContent=t}$('tip').hidden=!t;
 }
-let fired=false;
+let fired=false,lastTap=-9999;
+const loading=()=>{const m=view[me];return m?Math.max(0,m.l-(performance.now()-m.at)):0};
 const hexOf=v=>pick(v.tx,v.ty)||[0,0],near6=(v,h)=>dist(hexOf(v),h);
 const canHit=i=>{const m=view[me],v=view[i];return!!(m&&v&&!m.z&&i%2!==me%2&&v.on&&!v.z&&!v.s&&near6(v,hexOf(m))<=RANGE)};
 function target(){const m=view[me];if(!m)return-1;const h=hexOf(m);return[0,1,2,3,4,5].filter(canHit).sort((a,b)=>near6(view[a],h)-near6(view[b],h)||view[a].hp-view[b].hp||a-b)[0]??-1}
 function fire(i){
-  if(!role)return;if(i<0)return;fired=true;
+  if(!role)return;const m=view[me];if(!m||m.z||(i<0&&!loading()))return;
+  if(i>=0)fired=true;lastTap=performance.now();
+  if(loading())note(520,640,.04,'triangle',.07);
+  if(!calm)$('fire').animate([{transform:'scale(1.13)'},{transform:'none'}],130);
   if(role==='host')askFire(fleet[me],i);else send(link,{t:'fire',i});
 }
 $('fire').addEventListener('pointerdown',e=>{e.preventDefault();fire(target())});
@@ -498,7 +509,7 @@ function boat(v,i,t){
   g.restore();
 }
 function label(v,i){
-  if(!v.z)for(let k=0;k<HP;k++){heart(g,v.x+(k-(HP-1)/2)*.25,v.y-1.13,.12);g.lineWidth=.07;g.strokeStyle='#15324a';g.stroke();g.fillStyle=k<v.hp?'#ff4a62':'#dfe9ea';g.fill()}
+  if(!v.z)for(let k=0;k<HP;k++){heart(g,v.x+(k%5-2)*.27,v.y-1.37+(k>4?.25:0),.12);g.lineWidth=.07;g.strokeStyle='#15324a';g.stroke();g.fillStyle=k<v.hp?'#ff4a62':'#dfe9ea';g.fill()}
   else words('Hee hee!',v.x,v.y-1.5,17,'#fff');
   g.save();g.translate(v.x,v.y+.8);g.scale(1/U,1/U);g.font='800 '+(U<38?14:17)+'px "Trebuchet MS",sans-serif';g.textAlign='center';g.textBaseline='middle';
   const w=g.measureText(v.n).width+14,h=U<38?18:22;g.fillStyle=i===me?'#ffc93c':'#f2fbf8';g.strokeStyle='#15324a';g.lineWidth=1.5;
@@ -520,16 +531,19 @@ function draw(t){
   if(cursor){const[x,y]=centre(cursor[0],cursor[1]);hex(g,x,y,.88);g.strokeStyle='#ffc93c';g.lineWidth=.13;g.stroke()}
   const all=view.map((v,i)=>[v,i]).filter(a=>a&&a[0]).sort((a,b)=>a[0].y-b[0].y);
   all.forEach(a=>boat(a[0],a[1],t));all.forEach(a=>label(a[0],a[1]));
-  const aimAt=target(),me2=view[me],left=me2?Math.max(0,me2.l-(performance.now()-me2.at)):0,fb=$('fire');
+  const aimAt=target(),me2=view[me],left=loading(),fb=$('fire');
   if(aimAt>=0){const v=view[aimAt];g.strokeStyle='#ffc93c';g.lineWidth=.1;g.lineCap='round';for(let j=0;j<4;j++){const a=j*Math.PI/2+Math.PI/4;g.beginPath();g.arc(v.x,v.y-.12,1.05,a-.35,a+.35);g.stroke()}}
-  const cls=aimAt<0?'far':'',txt=aimAt<0?'Too far':left?'Loading':'Fire!',pc=me2&&left?Math.round(100-100*left/GUNS[me2.g].load)+'%':'100%';
+  const cls=aimAt<0&&!left?'far':'',txt=left?'Tap tap!':aimAt<0?'Too far':'Fire!',pc=me2&&left?Math.round(100-100*left/GUNS[me2.g].load)+'%':'100%';
   if(fb.className!==cls)fb.className=cls;put(fb,txt);if(fb.dataset.f!==pc){fb.dataset.f=pc;fb.style.setProperty('--f',pc)}effects(performance.now());
   requestAnimationFrame(draw);
 }
 cv.addEventListener('pointerdown',e=>{const b=cv.getBoundingClientRect();cursor=null;
   const x=(e.clientX-b.left-cam[0])/U,y=(e.clientY-b.top-cam[1])/U;
   const foe=[0,1,2,3,4,5].filter(i=>canHit(i)&&Math.hypot(view[i].x-x,view[i].y-.1-y)<.85).sort((a,c)=>Math.hypot(view[a].x-x,view[a].y-y)-Math.hypot(view[c].x-x,view[c].y-y))[0];
-  if(foe!==undefined)fire(foe);else sail(pick(x,y))});
+  if(foe!==undefined)return fire(foe);
+  /* still tapping a ship that just got dizzy: don't sail off by accident */
+  if(performance.now()-lastTap<900&&view.some((v,i)=>v&&i%2!==me%2&&Math.hypot(v.x-x,v.y-.1-y)<1))return;
+  sail(pick(x,y))});
 addEventListener('keydown',e=>{
   if(!role||(e.target.closest&&e.target.closest('button')&&(e.key===' '||e.key==='Enter')))return;
   if(e.key===' '){e.preventDefault();if(!e.repeat)fire(target());return}
