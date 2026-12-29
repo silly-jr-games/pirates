@@ -90,7 +90,7 @@ fieldset{border:0;margin:16px 0 18px;padding:0}legend{padding:0;margin-bottom:4p
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const PREFIX='cats-dogs-sea-v13-',S3=Math.sqrt(3);
+const PREFIX='cats-dogs-sea-v14-',S3=Math.sqrt(3);
 
 /* Maps: only the left half is written down, the right half is its mirror image, so both teams get the same sea.
    Odd rows have one space fewer, which makes the mirror exact. */
@@ -129,12 +129,12 @@ const newCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(4)),n=>LETTER
 const centre=(c,r)=>[S3*(c+(r&1)/2+.5),1.5*r+1];
 const inSea=(c,r)=>Number.isInteger(c)&&Number.isInteger(r)&&r>=0&&r<ROWS&&c>=0&&c<COLS-(r&1);
 const ok=(c,r)=>inSea(c,r)&&!ROCKS.has(c+','+r);
-const hole=h=>HOLES.has(h+'');
+const hole=h=>HOLES.has(h+''),reef=h=>ROCKS.has(h+'')&&!PORTS.some(p=>p+''===h+'');
 const near=(c,r)=>{const o=r&1;return[[c-1,r],[c+1,r],[c-1+o,r-1],[c+o,r-1],[c-1+o,r+1],[c+o,r+1]].filter(h=>ok(h[0],h[1]))};
 function dist(a,b){const q=h=>h[0]-(h[1]-(h[1]&1))/2,dq=q(a)-q(b),dr=a[1]-b[1];return(Math.abs(dq)+Math.abs(dr)+Math.abs(dq+dr))/2}
 const cleanName=n=>Array.from(String(typeof n==='string'?n:'').replace(/[\p{Cc}\p{Cf}]/gu,'').trim().toUpperCase()).slice(0,3).join('');
-/* Shortest way around the rocks, hugging the straight line to where you tapped. Whirlpools are NOT avoided,
-   so crossing one swallows you; only the mini-map's long trips (safe) steer around them. */
+/* Ships sail straight to where you tapped, into rocks and whirlpools too.
+   Only the mini-map's long trips (safe) steer around them. */
 function route(from,to,safe){
   const key=h=>h[0]+','+h[1],[ax,ay]=centre(...from),[zx,zy]=centre(...to),L=Math.hypot(zx-ax,zy-ay)||1;
   const off=h=>{const[x,y]=centre(...h);return Math.abs((zx-ax)*(y-ay)-(zy-ay)*(x-ax))/L};
@@ -142,10 +142,12 @@ function route(from,to,safe){
   while(open.size){
     let k=null;for(const o of open)if(k===null||best.get(o).d<best.get(k).d)k=o;
     open.delete(k);const c=best.get(k);
-    if(k===key(to)){const out=[];for(let n=c;n.up;n=n.up)out.unshift(n.h);return out}
-    for(const n of near(...c.h)){
-      const m=key(n);if(safe&&hole(n)&&m!==key(to))continue;
-      const d=c.d+1+off(n)*.02,old=best.get(m);if(!old||d<old.d-1e-9){best.set(m,{h:n,d,up:c});open.add(m)}
+    if(k===key(to)){const out=[];for(let n=c;n.up;n=n.up)out.unshift(n.h);const hit=out.findIndex(reef);return hit<0?out:out.slice(0,hit+1)}
+    const[x,y]=c.h,o=y&1;
+    for(const n of[[x-1,y],[x+1,y],[x-1+o,y-1],[x+o,y-1],[x-1+o,y+1],[x+o,y+1]]){
+      const m=key(n);if(!ok(...n)&&(safe||!reef(n)||!inSea(...n)))continue;if(safe&&hole(n)&&m!==key(to))continue;
+      const d=c.d+1+off(n)*.02+(reef(n)?.012:0),   /* a rock you would only just clip is forgiven */
+        old=best.get(m);if(!old||d<old.d-1e-9){best.set(m,{h:n,d,up:c});open.add(m)}
     }
   }
   return[];
@@ -266,10 +268,11 @@ function order(b,c,r,safe){
   if(b.gull){b.fly=centre(c,r);return}
   const busy=h=>ships().some(o=>o!==b&&!o.gull&&endOf(o)[0]===h[0]&&endOf(o)[1]===h[1]);
   let to=[c,r];
-  if(!ok(c,r)||(busy(to)&&!hole(to))){  /* a rock or a parked boat: stop beside it */
+  if((!ok(c,r)&&(safe||!reef(to)))||(busy(to)&&!hole(to)&&!reef(to))){  /* a base or a parked boat: stop beside it */
     const[x,y]=centre(b.c,b.r),far=h=>{const p=centre(h[0],h[1]);return Math.hypot(p[0]-x,p[1]-y)};
     to=near(c,r).filter(h=>!busy(h)&&!hole(h)).sort((a,z)=>far(a)-far(z))[0];if(!to)return;
   }
+  if(b.path.length&&reef(b.path[0])){b.path=[];b.p=0}   /* turned away just in time */
   if(b.path.length){const first=b.path[0];b.path=[first,...route(first,to,safe)]}
   else{b.path=route([b.c,b.r],to,safe);b.p=0}
 }
@@ -290,7 +293,15 @@ function tick(){
     }
     if(!b.path.length)continue;
     moving=true;b.p+=dt*GUNS[b.g].speed*(b.slow>now?.45:1);
-    while(b.path.length&&b.p>=1){[b.c,b.r]=b.path.shift();b.p-=1;if(hole([b.c,b.r]))b.path=[]}
+    while(b.path.length){
+      if(reef(b.path[0])){
+        if(b.p<.45)break;
+        const[x,y]=where(b);b.path=[];b.hurt=now;changed=true;if(b.hp>1)b.hp--;   /* rocks never take your last heart */
+        shout({k:'crash',i:b.i,x:+x.toFixed(2),y:+y.toFixed(2)});break;
+      }
+      if(b.p<1)break;
+      [b.c,b.r]=b.path.shift();b.p-=1;if(hole([b.c,b.r]))b.path=[];
+    }
     if(!b.path.length)b.p=0;
     if(!b.path.length&&hole([b.c,b.r])&&!b.sink){b.sink=now+1900;b.ask=null;changed=true;shout({k:'swirl',i:b.i})}
     if(b.path.length){const dx=centre(b.path[0][0],b.path[0][1])[0]-centre(b.c,b.r)[0];if(dx)b.flip=dx<0?1:0}
@@ -587,6 +598,11 @@ function splash(vol,wait){
 function show(e){
   const now=performance.now(),A=view[e.a],B=Number.isInteger(e.b)?spot(e.b):null,V=view[e.i],w=FLY/1000;
   if(e.k==='plop'&&A&&B){fxs.push({k:'shot',at:now,end:now+FLY,x:A.x,y:A.y-.6,b:e.b,g:0,kind:4});if(e.a===me||e.b===me){note(900,300,.3,'sine',.12);splash(.3,w)}}
+  if(e.k==='crash'&&V&&![e.x,e.y].some(bad)){
+    const l=e.i===me?1:.4;V.rock=now;fxs.push({k:'crash',at:now,end:now+800,px:e.x,py:e.y});
+    note(120,45,.22,'square',.13*l);note(330,70,.13,'sawtooth',.1*l,.03);note(210,60,.12,'square',.08*l,.11);splash(.45*l,.02);
+    if(e.i===me)flash={t:'Crunch! Sail around the rocks.',until:now+2200};
+  }
   if(e.k==='swirl'&&V){const l=e.i===me?1:.4;note(700,90,1.6,'sine',.2*l);note(1050,130,1.5,'triangle',.08*l,.08);splash(.3*l,1.4);for(let j=0;j<3;j++)note(180+j*70,420+j*90,.09,'sine',.16*l,1.6+j*.12);fxs.push({k:'glug',at:performance.now()+1500,end:performance.now()+2500,px:V.x,py:V.y+.2})}
   if(e.k==='gull'&&V)for(let j=0;j<3;j++)note(1250,700,.16,'sawtooth',e.i===me?.07:.035,j*.2);
   if(e.k==='break'&&(e.s===0||e.s===1)){
@@ -658,6 +674,11 @@ function effects(now){
     if(f.k==='bang')bang(f,v,k);
     if(f.k==='shot'){g.save();g.translate(f.x+(v.x-f.x)*k,f.y+(v.y-.2-f.y)*k-Math.sin(k*Math.PI)*1.1);const z=[.8,1.05,2][f.g];g.scale(z,z);ammo(g,f.kind,0);g.restore()}
     if(f.k==='hit'){g.globalAlpha=1-k*k;g.strokeStyle='#ffc93c';g.lineWidth=.1;g.lineCap='round';for(let j=0;j<7;j++){const a=j*.9;g.beginPath();g.moveTo(v.x+Math.cos(a)*(.4+k*.4),v.y-.2+Math.sin(a)*(.4+k*.4));g.lineTo(v.x+Math.cos(a)*(.6+k*.6),v.y-.2+Math.sin(a)*(.6+k*.6));g.stroke()}if(!v.z)words(f.g===3?'FLOP!':f.g===2?'SPLAT!':'Boing!',v.x,v.y-1.1-k*.4,f.g===3?34:f.g===2?25:17,'#ffe14d');g.globalAlpha=1}
+    if(f.k==='crash'){
+      const o=1-(1-k)**3;g.lineWidth=.04;g.strokeStyle='#15324a';
+      for(let j=0;j<9;j++){const a=j*.72+.3;g.save();g.globalAlpha=Math.min(1,(1-k)*2);g.translate(v.x+Math.cos(a)*o*(.6+j%3*.25),v.y+Math.sin(a)*o*.6-Math.sin(k*Math.PI)*.5+k*k*.5);g.rotate(a+(calm?0:k*7));g.fillStyle=j%3?'#b9773f':'#fff';g.fillRect(-.13,-.045,.26,.09);g.strokeRect(-.13,-.045,.26,.09);g.restore()}
+      g.globalAlpha=1-k*k;words('CRUNCH!',v.x,v.y-.9-k*.4,20,'#fff');g.globalAlpha=1;
+    }
     if(f.k==='glug'){for(let j=0;j<7;j++){const u=(k*1.4-j*.07);if(u<0||u>1)continue;g.globalAlpha=1-u;g.fillStyle='rgba(214,247,255,.85)';g.strokeStyle='#15324a';g.lineWidth=.035;g.beginPath();g.arc(v.x+Math.sin(j*2.3)*.32,v.y-u*1.1,.07+j%3*.045,0,7);g.fill();g.stroke()}g.globalAlpha=1}
     if(f.k==='miss'){g.globalAlpha=1-k;g.strokeStyle='#fff';g.lineWidth=.08;for(const z of[.25,.5]){g.beginPath();g.ellipse(v.x+f.off,v.y+.4,z+k*.5,(z+k*.5)*.45,0,0,7);g.stroke()}g.globalAlpha=1}
     if(f.k==='heal'){g.globalAlpha=1-k;heart(g,v.x,v.y-1.2-k*.7,.24);g.fillStyle='#e8344e';g.fill();g.globalAlpha=1}
